@@ -31,6 +31,22 @@ Navigate to the project folder and run the main script:
 python3 main.py
 ```
 
+### Choosing the camera
+With more than one camera plugged in (a laptop webcam and the CZUR), the app opens, in order:
+1. the camera given with `--camera` (or the `CZUR_CAMERA` environment variable),
+2. the camera chosen last time, if it is plugged in,
+3. the first camera whose name contains `CZUR`,
+4. camera 0.
+
+Switch cameras live with the **Camera** drop-down in the top bar; **Rescan** looks again after plugging one in. The choice is saved as its stable `/dev/v4l/by-id/...` name in `~/.config/czur-fast-capture/config.json`, so it survives a restart and a re-plug into another USB port. The window title shows the camera and the resolution it actually delivers (a camera that is not the CZUR will not give 4160x3120).
+
+```bash
+python3 main.py --list-cameras          # what is plugged in
+python3 main.py --camera /dev/video2    # or --camera 2, or a /dev/v4l/by-id/... path
+CZUR_CAMERA=/dev/video2 python3 main.py
+v4l2-ctl --list-devices                 # the same, from v4l-utils
+```
+
 ### 2. The Command Line Script (Alternative)
 For ultra-fast, non-GUI captures, a shell script is provided in your home directory:
 ```bash
@@ -48,6 +64,7 @@ For ultra-fast, non-GUI captures, a shell script is provided in your home direct
 ## Troubleshooting
 
 - **Black Image?** The app automatically attempts to reset hardware brightness on startup. If the image is still black, ensure the physical LEDs on the scanner arm are turned on.
+- **Wrong camera / "Could not open camera"?** The error lists the cameras found. Pick the CZUR in the **Camera** drop-down or start with `--camera`. Some CZUR models show two video nodes; only the `-video-index0` one carries video, the other is metadata.
 - **Device Busy?** Ensure no other camera applications (Guvcview, Cheese, Zoom, or Web Browser) are using the scanner.
 - **Permissions:** Ensure your user is part of the `video` group: `sudo usermod -aG video $USER` (requires logout/login).
 

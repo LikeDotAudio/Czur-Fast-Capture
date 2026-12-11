@@ -3,17 +3,18 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 from PIL import Image, ImageTk
 import os
+import argparse
 from datetime import datetime
 
 # Import modular components
-from src.camera import CameraManager
+from src.camera import CameraManager, list_cameras, pick_default, load_saved_camera, save_camera
 from src.saving import StorageManager
 from src.crop import CropManager
 from src.pdf import assemble
 from src.control import ControlPanel
 
 class CzurFastCapture:
-    def __init__(self, window):
+    def __init__(self, window, camera=None):
         self.window = window
         self.window.title("CZUR Fast Capture")
         self.window.geometry("1200x850")
@@ -28,14 +29,15 @@ class CzurFastCapture:
         self.current_frame = None
         self.preview_info = {"w": 1, "h": 1, "x_off": 0, "y_off": 0}
 
+        # Cameras: --camera / CZUR_CAMERA, else the saved one, else the first CZUR
+        self.cameras = list_cameras()
+        self.camera_var = tk.StringVar()
+
         # UI Setup
         self.setup_ui()
 
         # Start Hardware
-        if not self.camera.open():
-            messagebox.showerror("Error", "Could not open CZUR Scanner. Is it connected?")
-        
-        self.update_camera_settings()
+        self.switch_camera(pick_default(self.cameras, camera, load_saved_camera()), remember=False)
 
         # Start Loop
         self.update_loop()
@@ -54,6 +56,13 @@ class CzurFastCapture:
         self.lbl_session.pack(side=tk.LEFT, padx=10)
 
         tk.Button(self.top_frame, text="Rotate 90°", command=self.rotate).pack(side=tk.RIGHT, padx=10)
+
+        # Camera choice
+        tk.Button(self.top_frame, text="Rescan", command=self.rescan_cameras).pack(side=tk.RIGHT, padx=5)
+        self.camera_menu = tk.OptionMenu(self.top_frame, self.camera_var, "")
+        self.camera_menu.pack(side=tk.RIGHT, padx=5)
+        tk.Label(self.top_frame, text="Camera:").pack(side=tk.RIGHT)
+        self.fill_camera_menu()
 
         # Main Layout
         self.container = tk.Frame(self.window)
@@ -80,6 +89,42 @@ class CzurFastCapture:
         self.btn_capture.pack()
 
         self.window.bind("<space>", lambda e: self.capture())
+
+    def fill_camera_menu(self):
+        menu = self.camera_menu["menu"]
+        menu.delete(0, "end")
+        for label, path in self.cameras:
+            menu.add_command(label=label, command=lambda p=path: self.switch_camera(p))
+        if not self.cameras:
+            menu.add_command(label="(no cameras found)", state="disabled")
+
+    def rescan_cameras(self):
+        self.cameras = list_cameras()
+        self.fill_camera_menu()
+        print("Cameras: " + (", ".join(f"{l} = {p}" for l, p in self.cameras) or "none"))
+
+    def camera_label(self, device):
+        for label, path in self.cameras:
+            if os.path.realpath(str(path)) == os.path.realpath(str(device)):
+                return label
+        return str(device)
+
+    def switch_camera(self, device, remember=True):
+        # update_loop skips frames while nothing is open (get_frame returns False)
+        if self.camera.open(device):
+            w, h = self.camera.resolution
+            label = self.camera_label(device)
+            self.camera_var.set(label)
+            self.window.title(f"CZUR Fast Capture - {label} {w}x{h}")
+            self.update_camera_settings()
+            if remember and isinstance(device, str):
+                save_camera(device)
+            return True
+        self.camera_var.set("(not open)")
+        found = "\n".join(f"  {l}: {p}" for l, p in self.cameras) or "  none"
+        messagebox.showerror("Error", f"Could not open camera {device}.\n\nCameras found:\n{found}\n\n"
+                                      "Check with: v4l2-ctl --list-devices")
+        return False
 
     def set_base_dir(self):
         directory = filedialog.askdirectory()
@@ -151,6 +196,16 @@ class CzurFastCapture:
         self.window.after(10, self.update_loop)
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="CZUR Fast Capture")
+    parser.add_argument("--camera", default=os.environ.get("CZUR_CAMERA"),
+                        help="camera path (/dev/video2, /dev/v4l/by-id/...) or index (2); "
+                             "default: the saved choice, else the first CZUR, else 0 (env CZUR_CAMERA)")
+    parser.add_argument("--list-cameras", action="store_true", help="list cameras found and exit")
+    args = parser.parse_args()
+    if args.list_cameras:
+        for label, path in list_cameras():
+            print(f"{path}\t{label}")
+        raise SystemExit(0)
     root = tk.Tk()
-    app = CzurFastCapture(root)
+    app = CzurFastCapture(root, args.camera)
     root.mainloop()
